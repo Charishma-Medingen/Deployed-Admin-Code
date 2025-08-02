@@ -12,6 +12,7 @@ import {
   API_ENDPOINT,
   cart_status_update,
   update_delivery_charge,
+  uploadFile,
 } from "../../components/api";
 
 const RewardsSection = () => {
@@ -433,6 +434,10 @@ const CustomerDetail = () => {
         }
       },
     });
+
+    // Charishma
+    if (!prescription_id.isConfirmed) return;
+    // Charishma
 
     console.log(
       "Prescription ID:",
@@ -2096,6 +2101,8 @@ const CustomerDetail = () => {
         updateDeliveryAddress={updateDeliveryAddress}
         addresses={addresses}
         prescriptions={prescriptions}
+        customer_id={customerId}
+        fetchPrescriptions={fetchPrescriptions}
       />
 
       <RewardsSection />
@@ -2119,12 +2126,50 @@ export const CartTable = ({
   updateDeliveryAddress,
   addresses,
   prescriptions,
+  customer_id,
+  fetchPrescriptions
 }) => {
   const [expandedCartId, setExpandedCartId] = useState(null);
   const [cartItems, setCartItems] = useState([]);
   const [isUpdateEnabled, setIsUpdateEnabled] = useState(false);
   const [selectedStatus, setSelectedStatus] = useState("");
   const shippingChargeRef = useRef();
+
+  // Charishma
+  const fileInputRef = useRef(null);
+  const [selectedCart, setSelectedCart]=useState(null);
+
+  const handleProductClick=(item)=>{
+    setSelectedCart({...item});
+  };
+
+  useEffect(()=>{
+    if (selectedCart?.cartStatus) setSelectedStatus(selectedCart.cartStatus.toLowerCase());
+    else setSelectedStatus(""); // fallback
+  },[selectedCart])
+
+  const handleUploadClick=()=>fileInputRef.current.click();
+
+  const handleFileChange=async(event)=>{
+    const file=event.target.files[0];
+    if (!file) return;
+    try{
+      const prefix="prescription";
+      const uploadedFileName=await uploadFile(file,prefix,customer_id);
+      if (!uploadedFileName) throw new Error("Upload failed");
+      if (uploadedFileName){
+        alert("File uploaded successfully: "+uploadedFileName);
+        await fetchPrescriptions();
+      }
+    } catch(error){
+      console.error("Upload error:",error);
+      alert("File upload failed.");
+    }
+
+    // Reset file input
+    event.target.value="";
+  }
+  // Charishma
 
   // Update cart items once cartData is available
   useEffect(() => {
@@ -2141,19 +2186,32 @@ export const CartTable = ({
     }
   }, [expandedCartId]);
 
-  const handleExpandToggleRow = (toggle, row) => {
-    if (toggle) {
-      setExpandedCartId(row.cart_id);
-    }
-  };
+  const handleExpandToggleRow = (expanded, row) => {
+  setExpandedCartId(expanded ? row.cart_id : null);
+
+  if (expanded) {
+    setSelectedCart({ ...row }); // Set the selected cart
+  }
+};
+
+  const handleCartRowClick = (row) => {
+  setSelectedCart({ ...row }); // ensure selectedCart is set
+  handleExpandRow(row); // if you have separate logic
+};
 
   const handleExpandRow = (row) => {
-    setExpandedCartId(row.cart_id);
-  };
+  setSelectedCart({ ...row }); // Set selected cart on row click
+  // Existing logic to expand/collapse row
+  if (expandedCartId === row.cart_id) {
+    setExpandedCartId(null); // collapse
+  } else {
+    setExpandedCartId(row.cart_id); // expand
+  }
+};
 
-  const handleAddItem = () => {
+  const handleAddItem = (type) => {
     Swal.fire({
-      title: "Add Item to Cart",
+      title: type==="cart" ? "Add New Cart": "Add Item to Cart",
       html:
         '<input id="productId" class="swal2-input" placeholder="Product ID">' +
         '<input id="quantity" class="swal2-input" placeholder="Quantity">',
@@ -2208,6 +2266,9 @@ export const CartTable = ({
   return (
     <div className="cart-table-container">
       <h3 className="cart-title">Orders and Cart Details</h3>
+      <Button className="action-button" onClick={() => handleAddItem("cart")}>
+        Add Cart
+      </Button>
       <DataTable
         className="cart-table"
         columns={[
@@ -2240,16 +2301,16 @@ export const CartTable = ({
           {
             name: "Actions",
             cell: (row) => (
-              <Button className="action-button" onClick={handleAddItem}>
+              <Button className="action-button" onClick={()=>handleAddItem("item")}>
                 Add Items
               </Button>
             ),
           },
         ]}
-        data={cartData}
+        data={Array.isArray(cartData) ? cartData : []}
         expandableRows
         expandOnRowClicked
-        onRowClicked={handleExpandRow}
+        onRowClicked={handleCartRowClick}
         onRowExpandToggled={handleExpandToggleRow}
         expandableRowExpanded={(row) => expandedCartId === row.cart_id}
         expandableRowsComponent={({ data }) => {
@@ -2355,6 +2416,7 @@ export const CartTable = ({
               </div>
               <br />
               {isUpdatable && (
+                <>
                 <a
                   href="javascript:;"
                   onClick={() =>
@@ -2363,6 +2425,18 @@ export const CartTable = ({
                 >
                   Change Prescription
                 </a>
+                <span style={{ margin: "0 10px" }}>|</span>
+                  <a href="javascript:;" onClick={handleUploadClick}>
+                    Upload New Prescription
+                  </a>
+                  <input
+                    type="file"
+                    ref={fileInputRef}
+                    onChange={handleFileChange}
+                    accept="image/jpeg, image/jpg, image/png, image/webp"
+                    style={{ display: "none" }}
+                  />
+                </>
               )}
               <br />
               <br />
@@ -2432,7 +2506,8 @@ export const CartTable = ({
                 </select>
                 <Button
                   className="update-status-button"
-                  onClick={() => handleStatusUpdate(data.cart_id)}
+                  onClick={() => handleStatusUpdate(selectedCart.cart_id)}
+                  disabled={!selectedCart}
                 >
                   Update Status
                 </Button>
